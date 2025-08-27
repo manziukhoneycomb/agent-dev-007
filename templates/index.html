@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Pill Count Live</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap');
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(145deg, #f8f9fa, #e9ecef);
+            color: #212529;
+            padding: 20px;
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+
+        .logo {
+            height: 50px;
+            width: auto;
+        }
+
+        .brand {
+            font-weight: 600;
+            font-size: 20px;
+            color: #212529;
+        }
+
+        h2 {
+            font-size: 24px;
+            text-align: center;
+            margin-bottom: 20px;
+            color: #2a2e35;
+            font-weight: 500;
+        }
+
+        .container {
+            display: flex;
+            justify-content: center;
+            gap: 40px;
+            flex-wrap: wrap;
+            max-width: 1800px;
+            margin: auto;
+        }
+
+        #videoCanvas {
+            width: 50%;
+            max-width: 900px;
+            border-radius: 16px;
+            box-shadow: 0 12px 24px rgba(0, 0, 0, 0.1);
+            border: 1px solid #dee2e6;
+            background: #000;
+        }
+
+        .stats-panel {
+            width: 40%;
+            min-width: 300px;
+            background: rgba(255, 255, 255, 0.6);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
+            border: 1px solid rgba(200, 200, 200, 0.5);
+        }
+
+            .stats-panel h3 {
+                font-size: 24px;
+                color: #343a40;
+                font-weight: 600;
+                margin-top: 0;
+                border-bottom: 2px solid #ced4da;
+                padding-bottom: 10px;
+                margin-bottom: 20px;
+            }
+
+            .stats-panel p {
+                font-size: 16px;
+                margin: 10px 0;
+                color: #495057;
+            }
+
+        #class_counts {
+            list-style: none;
+            padding-left: 0;
+            margin-top: 10px;
+        }
+
+            #class_counts li {
+                background: rgba(255, 255, 255, 0.7);
+                padding: 10px 15px;
+                border-left: 4px solid #74c0fc;
+                margin-bottom: 10px;
+                border-radius: 8px;
+                font-size: 15px;
+                color: #212529;
+                transition: all 0.2s ease-in-out;
+            }
+
+                #class_counts li:hover {
+                    background: rgba(255, 255, 255, 0.85);
+                }
+
+        @media (max-width: 1000px) {
+            .container {
+                flex-direction: column;
+                align-items: center;
+            }
+
+            #videoCanvas,
+            .stats-panel {
+                width: 90%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <img src="/templates/logo.png" alt="Honeycomb Logo" class="logo" />
+    </header>
+
+    <h2>Live Pill Detection</h2>
+
+    <div class="container">
+        <canvas id="videoCanvas" width="1280" height="960"></canvas>
+        <div class="stats-panel">
+            <h3>Pill Statistics</h3>
+            <!-- <p><strong>Total pills:</strong> <span id="total">0</span></p> -->
+            <p><strong>FPS:</strong> <span id="latency">0</span></p>
+            <!-- <p><strong>Characteristics:</strong></p> -->
+            <ul id="class_counts"></ul>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('videoCanvas');
+        const ctx = canvas.getContext('2d');
+        const ws_scheme = window.location.protocol === "https:" ? "wss" : "ws";
+        const ws = new WebSocket(`${ws_scheme}://${window.location.host}/ws/video`);
+
+        ws.onmessage = (event) => {
+            if (typeof event.data === 'string') {
+                // This is the JSON metadata
+                const data = JSON.parse(event.data);
+
+                // Update total pills
+                // document.getElementById('total').textContent = data.total;
+                const fps = data.fps;
+                document.getElementById('latency').textContent = fps;
+
+                // Update pill characteristics
+                // updateClassCounts(data.class_counts);
+
+            } else {
+                // This is the binary image data (Blob)
+                const img = new Image();
+                const url = URL.createObjectURL(event.data);
+                img.src = url;
+                img.onload = () => {
+                    ctx.drawImage(img, 0, 0);
+                    URL.revokeObjectURL(url); // Clean up memory
+                };
+            }
+        };
+
+        function updateClassCounts(class_counts) {
+            const classList = document.getElementById('class_counts');
+            const grouped = {};
+
+            for (const [key, count] of Object.entries(class_counts)) {
+                const match = key.match(/^([a-z]+)\s*\(([^)]+)\)$/i);
+                if (!match) continue;
+
+                const form = match[1].trim().toLowerCase();   // e.g. "round"
+                const color = match[2].trim().toLowerCase();  // e.g. "red"
+
+                if (!grouped[form]) grouped[form] = {};
+                grouped[form][color] = (grouped[form][color] || 0) + count;
+            }
+
+             // Сортуємо форми по алфавіту
+            const sortedForms = Object.keys(grouped).sort();
+
+            classList.innerHTML = '';
+            for (const form of sortedForms) {
+                const colors = grouped[form];
+
+                const colorBadges = Object.entries(colors)
+                    .sort((a, b) => a[0].localeCompare(b[0]))
+                    .map(([color, count]) => {
+                        const badge = document.createElement('span');
+                        badge.textContent = `${count} - ${color}`;
+                        badge.style.backgroundColor = color;
+                        badge.style.color = ['white', 'black', 'gray'].includes(color) ? '#000' : '#fff';
+                        badge.style.padding = '4px 8px';
+                        badge.style.marginRight = '8px';
+                        badge.style.borderRadius = '999px';
+                        badge.style.fontSize = '13px';
+                        badge.style.display = 'inline-block';
+                        badge.style.minWidth = '70px';
+                        return badge;
+                    });
+
+                const li = document.createElement('li');
+                li.textContent = `${form}: `;
+                colorBadges.forEach(badge => li.appendChild(badge));
+                classList.appendChild(li);
+            }
+        }
+    </script>
+</body>
+</html>
